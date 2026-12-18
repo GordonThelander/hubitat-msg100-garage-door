@@ -1,7 +1,7 @@
 /*
  * Meross MSG100 Garage Door
  * Namespace: Hubitat Integrations
- * Version: 2.2.0
+ * Version: 2.2.1
  * Parent app: Meross MSG100 Garage Door Setup
  *
  * Controls a Meross MSG100 WiFi garage door opener directly over the LAN.
@@ -32,7 +32,6 @@ metadata {
 
         attribute 'model', 'string'
         attribute 'firmware', 'string'
-        attribute 'lastRefresh', 'string'
         attribute 'commStatus', 'enum', ['online', 'offline', 'unknown']
     }
 
@@ -107,7 +106,8 @@ private void sendCommand(boolean openRequested) {
         return
     }
 
-    sendEvent(name: 'door', value: openRequested ? 'opening' : 'closing', isStateChange: true)
+    sendEvent(name: 'door', value: openRequested ? 'opening' : 'closing',
+              descriptionText: "${device.displayName} is ${openRequested ? 'opening' : 'closing'}")
 
     try {
         def payload = [state: [open: openRequested ? 1 : 0, channel: 0, uuid: uuid]]
@@ -150,7 +150,7 @@ private void sendMerossRequest(String namespace, String method, Map payload, Str
 
 def refreshCallback(resp, data) {
     if (resp?.hasError()) {
-        sendEvent(name: 'commStatus', value: 'offline', isStateChange: true)
+        sendEvent(name: 'commStatus', value: 'offline')
         log.warn("Garage door did not respond to status refresh: ${resp.getErrorMessage()}")
         return
     }
@@ -170,17 +170,21 @@ def refreshCallback(resp, data) {
         def doorState = all.digest?.garageDoor?.getAt(0)
         if (doorState != null) {
             boolean isOpen = doorState.open as boolean
-            sendEvent(name: 'door', value: isOpen ? 'open' : 'closed', isStateChange: true)
-            sendEvent(name: 'contact', value: isOpen ? 'open' : 'closed', isStateChange: true)
+            String now = isOpen ? 'open' : 'closed'
+            // Events only on a real change (Hubitat drops a repeat value), so every poll no longer re-writes
+            // door and contact and buries the opens and closes in the device's short event history.
+            if (device.currentValue('door') != now) log.info("${device.displayName} is ${now}")
+            sendEvent(name: 'door', value: now, descriptionText: "${device.displayName} is ${now}")
+            sendEvent(name: 'contact', value: now, descriptionText: "${device.displayName} is ${now}")
         }
 
         sendEvent(name: 'model', value: all.system?.hardware?.type, isStateChange: false)
         sendEvent(name: 'firmware', value: all.system?.firmware?.version, isStateChange: false)
-        sendEvent(name: 'commStatus', value: 'online', isStateChange: true)
-        sendEvent(name: 'lastRefresh', value: nowString(), isStateChange: true)
+        sendEvent(name: 'commStatus', value: 'online')
+        state.lastRefresh = nowString()
     } catch (Exception e) {
         log.error("refreshCallback() failed to parse response: ${e}")
-        sendEvent(name: 'commStatus', value: 'offline', isStateChange: true)
+        sendEvent(name: 'commStatus', value: 'offline')
     }
 }
 
@@ -212,13 +216,13 @@ def commandCallback(resp, data) {
         return
     }
 
-    sendEvent(name: 'commStatus', value: 'online', isStateChange: true)
+    sendEvent(name: 'commStatus', value: 'online')
     logDebug("Garage door acknowledged the ${which} command")
 }
 
 private void failCommand(String which, String reason) {
-    sendEvent(name: 'commStatus', value: 'offline', isStateChange: true)
-    sendEvent(name: 'door', value: 'unknown', isStateChange: true)
+    sendEvent(name: 'commStatus', value: 'offline')
+    sendEvent(name: 'door', value: 'unknown')
     log.warn("Garage door did not acknowledge the ${which} command - ${reason}")
 }
 
