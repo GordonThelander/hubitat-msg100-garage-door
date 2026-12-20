@@ -272,6 +272,7 @@ def setReference(String id, String name, String contact) {
         // Same sensor, saved again (perhaps renamed): keep any open spell, just refresh its name and contact.
         state.refName = name
         if (contact in ['open', 'closed'] && contact != state.refContact) referenceContact(contact)
+        else if (contact in ['open', 'closed']) showDoor(contact)
         return
     }
     boolean wasOn = state.mmOn == true
@@ -281,6 +282,8 @@ def setReference(String id, String name, String contact) {
         if (wasOn || device.currentValue('stateMismatch') != null) {
             sendEvent(name: 'stateMismatch', value: 'false', descriptionText: 'No reference sensor picked')
             sendEvent(name: 'stateMismatchDetail', value: 'No reference sensor picked')
+            // Back to the opener's own reading now, not at the next poll.
+            refresh()
         }
         return
     }
