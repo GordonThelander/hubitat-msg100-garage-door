@@ -1,7 +1,7 @@
 /*
  * Meross MSG100 Garage Door
  * Namespace: Hubitat Integrations
- * Version: 2.3.0
+ * Version: 2.3.1
  * Parent app: Meross MSG100 Garage Door Setup
  *
  * Controls a Meross MSG100 WiFi garage door opener directly over the LAN.
@@ -22,9 +22,13 @@
  * each refresh compares the opener's open/closed with it. A disagreement
  * longer than two minutes, or a contact change the opener never registered
  * (its lmTime did not move), sets stateMismatch to "true" and sends one
- * notification through the app; agreement clears it with one more. It only
- * warns: the door state is always what the opener reports. With no
- * reference sensor picked, none of this runs.
+ * notification through the app; agreement clears it with one more.
+ *
+ * 2.3.1: with a reference sensor picked, door and contact show the sensor's
+ * open/closed, not the opener's. On 20 Dec 2026 the opener's local answer
+ * stuck at "open" while the sensor and the Meross cloud both said closed;
+ * the opener's own reading now only drives the warning. With no reference
+ * sensor picked, none of this runs and the door is what the opener reports.
  */
 
 import groovy.json.JsonSlurper
@@ -196,11 +200,12 @@ def refreshCallback(resp, data) {
             boolean isOpen = doorState.open as boolean
             String now = isOpen ? 'open' : 'closed'
             openerNow = now
-            // Events only on a real change (Hubitat drops a repeat value), so every poll no longer re-writes
-            // door and contact and buries the opens and closes in the device's short event history.
-            if (device.currentValue('door') != now) log.info("${device.displayName} is ${now}")
-            sendEvent(name: 'door', value: now, descriptionText: "${device.displayName} is ${now}")
-            sendEvent(name: 'contact', value: now, descriptionText: "${device.displayName} is ${now}")
+            if (state.refName) {
+                // The reference sensor decides what is shown; the opener's reading is kept for the warning.
+                state.openerDoor = now
+                if (state.refContact in ['open', 'closed']) now = state.refContact
+            }
+            showDoor(now)
         }
 
         sendEvent(name: 'model', value: all.system?.hardware?.type, isStateChange: false)
@@ -270,7 +275,7 @@ def setReference(String id, String name, String contact) {
         return
     }
     boolean wasOn = state.mmOn == true
-    ['refId', 'refName', 'refContact', 'refAt', 'refBefore', 'lmTime', 'lmAtContact', 'mmSince', 'mmOn', 'mmFrozenLm', 'offlineSince', 'offlineWarned'].each { state.remove(it) }
+    ['openerDoor', 'refId', 'refName', 'refContact', 'refAt', 'refBefore', 'lmTime', 'lmAtContact', 'mmSince', 'mmOn', 'mmFrozenLm', 'offlineSince', 'offlineWarned'].each { state.remove(it) }
     unschedule('mismatchCheck')
     if (!id) {
         if (wasOn || device.currentValue('stateMismatch') != null) {
@@ -284,9 +289,8 @@ def setReference(String id, String name, String contact) {
     state.refContact = contact
     sendEvent(name: 'stateMismatch', value: 'false', descriptionText: "Comparing with ${name}")
     sendEvent(name: 'stateMismatchDetail', value: "Comparing with ${name}")
-    String opener = device.currentValue('door')
-    if (opener) checkReference(opener, false)
-    // One reading now, so the opener's lmTime is known before the first contact change.
+    if (contact in ['open', 'closed']) showDoor(contact)
+    // One reading now: the opener's own value and lmTime, known before the first contact change.
     refresh()
 }
 
@@ -302,8 +306,9 @@ def referenceContact(String contact) {
     }
     state.refContact = contact
     state.refAt = now()
+    showDoor(contact)
     runIn(MISMATCH_CHECK_SECONDS, 'mismatchCheck', [overwrite: true])
-    checkReference(device.currentValue('door'), false)
+    checkReference(state.openerDoor, false)
 }
 
 // One fresh reading of the opener, only when a contact change or a disagreement is pending.
@@ -347,8 +352,8 @@ private void checkReference(String opener, boolean fresh) {
             if (frozen) state.mmFrozenLm = state.lmTime
             sendEvent(name: 'stateMismatch', value: 'true', descriptionText: detail)
             sendEvent(name: 'stateMismatchDetail', value: detail)
-            log.warn("${device.displayName}: ${detail}. The door state is left as the opener reports it.")
-            parent?.notifyDisagreement("${device.displayName}: ${detail}. Door state left as the opener reports it.")
+            log.warn("${device.displayName}: ${detail}. Showing ${ref}, from ${state.refName}.")
+            parent?.notifyDisagreement("${device.displayName}: ${detail}. Showing ${ref}, from ${state.refName}.")
         }
     } else if (fresh && !disagree && (state.mmFrozenLm == null || state.lmTime != state.mmFrozenLm)) {
         // Resolved on a fresh reading once they agree and, if the opener had frozen, its lmTime has moved again.
@@ -387,6 +392,14 @@ private void checkCloud(status) {
 private String fmtTime(Long ms) {
     def tz = location?.timeZone ?: TimeZone.getTimeZone('UTC')
     return ms == null ? 'unknown' : new Date(ms).format('yyyy-MM-dd HH:mm', tz)
+}
+
+// Events only on a real change (Hubitat drops a repeat value), so every poll no longer re-writes
+// door and contact and buries the opens and closes in the device's short event history.
+private void showDoor(String value) {
+    if (device.currentValue('door') != value) log.info("${device.displayName} is ${value}")
+    sendEvent(name: 'door', value: value, descriptionText: "${device.displayName} is ${value}")
+    sendEvent(name: 'contact', value: value, descriptionText: "${device.displayName} is ${value}")
 }
 
 private void schedulePolling() {

@@ -39,7 +39,7 @@ The opener's own state can freeze, for example while it is off the Meross cloud,
 
 - The device's `stateMismatch` attribute turns `true`, and `stateMismatchDetail` names both values and since when, when the opener and the sensor disagree for more than 2 minutes, or when the sensor changes and the opener never registers the movement. You get one notification per spell, and one more when they agree again.
 - One warning, too, when the opener reports it has been off the Meross cloud for more than 5 minutes.
-- It only warns: the door state is always what the opener reports.
+- While a sensor is picked, the door's `door` and `contact` show the sensor's open/closed, so a stuck opener no longer shows the wrong state. The opener's own reading only drives the warning.
 - The app subscribes to that one sensor and nothing else. With no sensor picked, the driver behaves exactly as before.
 
 ## Notes

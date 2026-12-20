@@ -1,7 +1,7 @@
 /*
  * Meross MSG100 Garage Door Setup
  * Namespace: Hubitat Integrations
- * Version: 2.3.0
+ * Version: 2.3.1
  *
  * Logs into a Meross account once, finds MSG100 garage door openers on
  * that account (and only MSG100s - anything else Meross returns is
@@ -53,7 +53,7 @@ def mainPage() {
         def doors = getChildDevices()
         if (doors) {
             section('Disagreement warning (optional)') {
-                paragraph("Pick a separate contact sensor on the same door to be warned when the opener's reported state disagrees with it for more than 2 minutes, when the door moves and the opener does not register it, or when the opener is off the Meross cloud for more than 5 minutes. The door state is never changed - this only warns.")
+                paragraph("Pick a separate contact sensor on the same door to be warned when the opener's reported state disagrees with it for more than 2 minutes, when the door moves and the opener does not register it, or when the opener is off the Meross cloud for more than 5 minutes. While a sensor is picked, the door shows the sensor's open/closed.")
                 doors.each { door ->
                     input("refContact_${door.id}", 'capability.contactSensor', title: "Reference contact sensor for ${door.displayName}",
                           required: false, multiple: false)
