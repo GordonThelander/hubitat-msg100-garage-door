@@ -33,6 +33,15 @@ Your Meross password is only used for that one login call and is discarded from 
 - **Status re-check delay after open / close** - how long to wait after sending an open or close command before polling for the real result (closing generally takes longer to settle than opening).
 - **Debug logging**
 
+## Disagreement warning (optional)
+
+The opener's own state can freeze, for example while it is off the Meross cloud, and the driver reports what the opener says. To be warned when that happens, open the setup app and, under **Disagreement warning**, pick a separate contact sensor on the same door and the devices to notify.
+
+- The device's `stateMismatch` attribute turns `true`, and `stateMismatchDetail` names both values and since when, when the opener and the sensor disagree for more than 2 minutes, or when the sensor changes and the opener never registers the movement. You get one notification per spell, and one more when they agree again.
+- One warning, too, when the opener reports it has been off the Meross cloud for more than 5 minutes.
+- It only warns: the door state is always what the opener reports.
+- The app subscribes to that one sensor and nothing else. With no sensor picked, the driver behaves exactly as before.
+
 ## Notes
 
 - MSG100 is a single-channel device, so there's no channel/port selector anywhere in this driver - channel `0` is the only door.

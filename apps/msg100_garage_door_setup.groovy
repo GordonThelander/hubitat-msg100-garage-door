@@ -1,7 +1,7 @@
 /*
  * Meross MSG100 Garage Door Setup
  * Namespace: Hubitat Integrations
- * Version: 2.2.0
+ * Version: 2.3.0
  *
  * Logs into a Meross account once, finds MSG100 garage door openers on
  * that account (and only MSG100s - anything else Meross returns is
@@ -9,6 +9,11 @@
  * IP address (by scanning the local subnet or manual entry), and creates
  * a preconfigured "Meross MSG100 Garage Door" child device for the one
  * you pick.
+ *
+ * Optionally, per garage door, a reference contact sensor on the same door
+ * and devices to notify: the app subscribes to that one sensor and passes
+ * its contact changes to the door's driver, which warns when the two
+ * disagree (a driver cannot pick or subscribe to another device itself).
  */
 
 import groovy.json.JsonOutput
@@ -45,7 +50,54 @@ def mainPage() {
             href(name: 'toList', page: 'listDevicesPage', title: '<b>List Garage Doors</b>', description: 'Show devices already added.')
             input('debugLogging', 'bool', title: 'Enable debug logging', submitOnChange: true, defaultValue: false)
         }
+        def doors = getChildDevices()
+        if (doors) {
+            section('Disagreement warning (optional)') {
+                paragraph("Pick a separate contact sensor on the same door to be warned when the opener's reported state disagrees with it for more than 2 minutes, or when the opener is off the Meross cloud for more than 5. The door state is never changed - this only warns.")
+                doors.each { door ->
+                    input("refContact_${door.id}", 'capability.contactSensor', title: "Reference contact sensor for ${door.displayName}",
+                          required: false, multiple: false)
+                }
+                input('mismatchNotify', 'capability.notification', title: 'Send the warning to', required: false, multiple: true)
+            }
+        }
     }
+}
+
+def installed() {
+    initialize()
+}
+
+def updated() {
+    initialize()
+}
+
+// Subscribes to each picked reference sensor - only those, nothing else on the hub - and tells each door which
+// sensor it has. One contact read per picked sensor, on Done only.
+def initialize() {
+    unsubscribe()
+    Map refMap = [:]
+    getChildDevices()?.each { door ->
+        def sensor = settings["refContact_${door.id}"]
+        if (sensor) {
+            String sid = sensor.id.toString()
+            if (!refMap.containsKey(sid)) subscribe(sensor, 'contact', 'referenceContactHandler')
+            refMap[sid] = (refMap[sid] ?: []) + door.deviceNetworkId
+            door.setReference(sensor.displayName, sensor.currentValue('contact'))
+        } else {
+            door.setReference(null, null)
+        }
+    }
+    state.refMap = refMap
+}
+
+def referenceContactHandler(evt) {
+    state.refMap?.get(evt.deviceId.toString())?.each { dni -> getChildDevice(dni)?.referenceContact(evt.value) }
+}
+
+// Called by a door's driver once per disagreement spell, once when it resolves, and once per cloud outage.
+def notifyDisagreement(String message) {
+    mismatchNotify?.each { it.deviceNotification(message) }
 }
 
 def listDevicesPage() {
