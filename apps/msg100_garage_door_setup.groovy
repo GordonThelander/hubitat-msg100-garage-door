@@ -53,7 +53,7 @@ def mainPage() {
         def doors = getChildDevices()
         if (doors) {
             section('Disagreement warning (optional)') {
-                paragraph("Pick a separate contact sensor on the same door to be warned when the opener's reported state disagrees with it for more than 2 minutes, or when the opener is off the Meross cloud for more than 5. The door state is never changed - this only warns.")
+                paragraph("Pick a separate contact sensor on the same door to be warned when the opener's reported state disagrees with it for more than 2 minutes, when the door moves and the opener does not register it, or when the opener is off the Meross cloud for more than 5 minutes. The door state is never changed - this only warns.")
                 doors.each { door ->
                     input("refContact_${door.id}", 'capability.contactSensor', title: "Reference contact sensor for ${door.displayName}",
                           required: false, multiple: false)
@@ -83,9 +83,9 @@ def initialize() {
             String sid = sensor.id.toString()
             if (!refMap.containsKey(sid)) subscribe(sensor, 'contact', 'referenceContactHandler')
             refMap[sid] = (refMap[sid] ?: []) + door.deviceNetworkId
-            door.setReference(sensor.displayName, sensor.currentValue('contact'))
+            door.setReference(sid, sensor.displayName, sensor.currentValue('contact'))
         } else {
-            door.setReference(null, null)
+            door.setReference(null, null, null)
         }
     }
     state.refMap = refMap

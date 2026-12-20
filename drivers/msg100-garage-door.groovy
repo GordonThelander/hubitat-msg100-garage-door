@@ -90,6 +90,7 @@ def initialize() {
     unschedule()
     sendEvent(name: 'commStatus', value: 'unknown', isStateChange: false)
     schedulePolling()
+    if (state.mmSince != null || state.lmAtContact != null) runIn(MISMATCH_CHECK_SECONDS, 'mismatchCheck', [overwrite: true])
     refresh()
 }
 
@@ -261,22 +262,24 @@ private void failCommand(String which, String reason) {
  */
 
 // The app names the reference sensor (or none) and its current contact, on its own Done.
-def setReference(String name, String contact) {
-    if (name && name == state.refName) {
-        // Same sensor, saved again: keep any open spell, just refresh its contact value.
+def setReference(String id, String name, String contact) {
+    if (id && id == state.refId) {
+        // Same sensor, saved again (perhaps renamed): keep any open spell, just refresh its name and contact.
+        state.refName = name
         if (contact in ['open', 'closed'] && contact != state.refContact) referenceContact(contact)
         return
     }
     boolean wasOn = state.mmOn == true
-    ['refName', 'refContact', 'refAt', 'lmTime', 'lmAtContact', 'mmSince', 'mmOn', 'mmFrozenLm', 'offlineSince', 'offlineWarned'].each { state.remove(it) }
+    ['refId', 'refName', 'refContact', 'refAt', 'refBefore', 'lmTime', 'lmAtContact', 'mmSince', 'mmOn', 'mmFrozenLm', 'offlineSince', 'offlineWarned'].each { state.remove(it) }
     unschedule('mismatchCheck')
-    if (!name) {
+    if (!id) {
         if (wasOn || device.currentValue('stateMismatch') != null) {
             sendEvent(name: 'stateMismatch', value: 'false', descriptionText: 'No reference sensor picked')
             sendEvent(name: 'stateMismatchDetail', value: 'No reference sensor picked')
         }
         return
     }
+    state.refId = id
     state.refName = name
     state.refContact = contact
     sendEvent(name: 'stateMismatch', value: 'false', descriptionText: "Comparing with ${name}")
@@ -290,11 +293,15 @@ def setReference(String name, String contact) {
 // The reference sensor's contact changed; the app forwards the value.
 def referenceContact(String contact) {
     if (!state.refName || !(contact in ['open', 'closed'])) return
+    // The opener's lmTime and the contact before this movement, judged once at the re-check: if the contact
+    // ended somewhere else and lmTime has not moved by then, the opener never registered the door moving.
+    // A bounce that ends where it started is not a movement.
+    if (state.lmAtContact == null && state.lmTime != null) {
+        state.lmAtContact = state.lmTime
+        state.refBefore = state.refContact
+    }
     state.refContact = contact
     state.refAt = now()
-    // The opener's lmTime before this movement, judged once at the re-check: if it has not moved by then,
-    // the opener never registered the door moving.
-    if (state.lmAtContact == null && state.lmTime != null) state.lmAtContact = state.lmTime
     runIn(MISMATCH_CHECK_SECONDS, 'mismatchCheck', [overwrite: true])
     checkReference(device.currentValue('door'), false)
 }
@@ -322,8 +329,11 @@ private void checkReference(String opener, boolean fresh) {
 
     boolean frozen = false
     if (fresh && state.lmAtContact != null && state.refAt != null && t - (state.refAt as Long) >= MISMATCH_MS) {
-        frozen = state.lmTime != null && (state.lmTime as Long) == (state.lmAtContact as Long)
+        frozen = state.lmTime != null && (state.lmTime as Long) == (state.lmAtContact as Long) && ref != state.refBefore
         state.remove('lmAtContact')
+        state.remove('refBefore')
+        // An open spell whose door has since moved unseen: keep it until the opener's lmTime moves again.
+        if (frozen && state.mmOn == true) state.mmFrozenLm = state.lmTime
     }
 
     if (state.mmOn != true) {
@@ -340,8 +350,9 @@ private void checkReference(String opener, boolean fresh) {
             log.warn("${device.displayName}: ${detail}. The door state is left as the opener reports it.")
             parent?.notifyDisagreement("${device.displayName}: ${detail}. Door state left as the opener reports it.")
         }
-    } else if (!disagree && (state.mmFrozenLm == null || state.lmTime != state.mmFrozenLm)) {
-        // Resolved once they agree and, if the opener had frozen, its lmTime has moved again.
+    } else if (fresh && !disagree && (state.mmFrozenLm == null || state.lmTime != state.mmFrozenLm)) {
+        // Resolved on a fresh reading once they agree and, if the opener had frozen, its lmTime has moved again.
+        // A stored reading may be a frozen one that the door happens to match now.
         String detail = "Opener and ${state.refName} agree: ${opener}"
         state.remove('mmOn')
         state.remove('mmFrozenLm')
